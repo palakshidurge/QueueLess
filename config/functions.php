@@ -5,14 +5,24 @@
 
 require_once __DIR__ . '/db.php';
 
+
+/* ==============================
+   INPUT SANITIZATION
+============================== */
+
 function sanitize($data) {
     if (is_array($data)) {
         return array_map('sanitize', $data);
     }
+
     return htmlspecialchars(trim($data), ENT_QUOTES, 'UTF-8');
 }
 
-// Check whether either an admin or student is logged in
+
+/* ==============================
+   LOGIN SESSION MANAGEMENT
+============================== */
+
 function isLoggedIn() {
     return (
         !empty($_SESSION['user_id']) ||
@@ -20,19 +30,22 @@ function isLoggedIn() {
     );
 }
 
-// Check admin session separately
 function isAdmin() {
     return !empty($_SESSION['admin_id']);
 }
 
-// Check student session separately
 function isStudent() {
     return !empty($_SESSION['user_id']) &&
            ($_SESSION['role'] ?? '') === 'user';
 }
 
-// Protect student-only pages
+
+/* ==============================
+   PAGE ACCESS PROTECTION
+============================== */
+
 function requireLogin() {
+
     if (isAdmin()) {
         header('Location: ' . getBasePath() . 'admin_dashboard.php');
         exit;
@@ -45,8 +58,8 @@ function requireLogin() {
     }
 }
 
-// Protect admin-only pages
 function requireAdmin() {
+
     if (!isAdmin()) {
         setFlash('danger', 'Admin access required. Please sign in as an administrator.');
         header('Location: ' . getBasePath() . 'admin_login.php');
@@ -54,7 +67,11 @@ function requireAdmin() {
     }
 }
 
-// Get current logged-in account details
+
+/* ==============================
+   CURRENT USER DETAILS
+============================== */
+
 function currentUser() {
 
     if (isAdmin()) {
@@ -78,6 +95,11 @@ function currentUser() {
     ];
 }
 
+
+/* ==============================
+   FLASH MESSAGES
+============================== */
+
 function setFlash($type, $message) {
     $_SESSION['flash'] = [
         'type' => $type,
@@ -86,9 +108,11 @@ function setFlash($type, $message) {
 }
 
 function getFlash() {
+
     if (isset($_SESSION['flash'])) {
         $flash = $_SESSION['flash'];
         unset($_SESSION['flash']);
+
         return $flash;
     }
 
@@ -96,6 +120,7 @@ function getFlash() {
 }
 
 function displayFlash() {
+
     $flash = getFlash();
 
     if ($flash) {
@@ -104,15 +129,26 @@ function displayFlash() {
 
         echo "<div class='alert alert-{$type} fade-in' role='alert'>
                 <span>{$msg}</span>
-                <button type='button' class='alert-close' onclick='this.parentElement.remove();'>&times;</button>
+                <button type='button' class='alert-close'
+                onclick='this.parentElement.remove();'>&times;</button>
               </div>";
     }
 }
 
+
+/* ==============================
+   BASE PATH
+============================== */
+
 function getBasePath() {
+
     $script = $_SERVER['SCRIPT_NAME'] ?? '';
 
-    if (strpos($script, '/admin/') !== false) {
+    // Files inside admin and config folders need one-level-up paths.
+    if (
+        strpos($script, '/admin/') !== false ||
+        strpos($script, '/config/') !== false
+    ) {
         return '../';
     }
 
@@ -120,9 +156,10 @@ function getBasePath() {
 }
 
 
-/**
- * Generate a unique token for a selected service
- */
+/* ==============================
+   TOKEN GENERATION
+============================== */
+
 function generateNextToken($pdo, $service_id, $user_id, $notes = '') {
 
     try {
@@ -203,6 +240,11 @@ function generateNextToken($pdo, $service_id, $user_id, $notes = '') {
     }
 }
 
+
+/* ==============================
+   QUEUE POSITION
+============================== */
+
 function getQueuePosition($pdo, $tokenId, $serviceId) {
 
     $stmt = $pdo->prepare("
@@ -218,6 +260,11 @@ function getQueuePosition($pdo, $tokenId, $serviceId) {
 
     return (int)($result['count'] ?? 0);
 }
+
+
+/* ==============================
+   STATUS BADGE
+============================== */
 
 function formatStatusBadge($status) {
 
@@ -248,17 +295,27 @@ function formatStatusBadge($status) {
         "</span>";
 }
 
+
+/* ==============================
+   DATE AND TIME FORMATTING
+============================== */
+
 function formatTime($datetime) {
 
-    if (!$datetime) return '—';
+    if (!$datetime) {
+        return '—';
+    }
 
     return date('h:i A', strtotime($datetime));
 }
 
 function formatDate($datetime) {
 
-    if (!$datetime) return '—';
+    if (!$datetime) {
+        return '—';
+    }
 
     return date('d M Y, h:i A', strtotime($datetime));
 }
+
 ?>

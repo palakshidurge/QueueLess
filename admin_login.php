@@ -1,9 +1,17 @@
 <?php
-session_start();
-require_once "database.php";
+/**
+ * QueueLess - Secure Admin Login
+ */
 
-// If admin is already logged in, open Admin Dashboard
-if (isset($_SESSION['admin_id'])) {
+// Start session safely
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+require_once __DIR__ . "/database.php";
+
+// Redirect already logged-in admins
+if (!empty($_SESSION['admin_id'])) {
     header("Location: admin_dashboard.php");
     exit();
 }
@@ -11,69 +19,98 @@ if (isset($_SESSION['admin_id'])) {
 $error = "";
 $email = "";
 
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
+// Generate CSRF token
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
+// Process login form
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     $email = strtolower(trim($_POST['email'] ?? ""));
     $password = $_POST['password'] ?? "";
+    $csrfToken = $_POST['csrf_token'] ?? "";
 
-    if (empty($email) || empty($password)) {
+    // Verify CSRF token
+    if (
+        empty($csrfToken) ||
+        !hash_equals($_SESSION['csrf_token'], $csrfToken)
+    ) {
+        $error = "Invalid request. Please refresh the page.";
+
+    } elseif (empty($email) || empty($password)) {
         $error = "Please enter both email and password.";
+
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = "Please enter a valid email address.";
 
     } else {
 
+        // Find administrator account
         $stmt = $conn->prepare(
             "SELECT id, name, email, password
              FROM admins
-             WHERE LOWER(email) = ?"
+             WHERE LOWER(email) = ?
+             LIMIT 1"
         );
 
         if (!$stmt) {
-            die("Database query error: " . $conn->error);
-        }
 
-        $stmt->bind_param("s", $email);
-        $stmt->execute();
-
-        $result = $stmt->get_result();
-
-        if ($result && $result->num_rows == 1) {
-
-            $admin = $result->fetch_assoc();
-
-            if (password_verify($password, $admin['password'])) {
-
-                // Regenerate session ID
-                session_regenerate_id(true);
-
-                // Clear previous student session
-                unset($_SESSION['user_id']);
-                unset($_SESSION['user_name']);
-                unset($_SESSION['user_email']);
-                unset($_SESSION['role']);
-
-                // Set admin session
-                $_SESSION['admin_id'] = $admin['id'];
-                $_SESSION['admin_name'] = $admin['name'];
-                $_SESSION['admin_email'] = $admin['email'];
-
-                header("Location: admin_dashboard.php");
-                exit();
-
-            } else {
-                $error = "Incorrect password. Please check your password.";
-            }
+            error_log("Admin login query preparation failed: " . $conn->error);
+            $error = "Something went wrong. Please try again.";
 
         } else {
-            $error = "Admin account not found.";
-        }
 
-        $stmt->close();
+            $stmt->bind_param("s", $email);
+            $stmt->execute();
+
+            $result = $stmt->get_result();
+
+            if ($result && $result->num_rows === 1) {
+
+                $admin = $result->fetch_assoc();
+
+                if (password_verify($password, $admin['password'])) {
+
+                    // Regenerate session ID after successful login
+                    session_regenerate_id(true);
+
+                    // Remove previous student session
+                    unset(
+                        $_SESSION['user_id'],
+                        $_SESSION['user_name'],
+                        $_SESSION['user_email'],
+                        $_SESSION['role']
+                    );
+
+                    // Set administrator session
+                    $_SESSION['admin_id'] = $admin['id'];
+                    $_SESSION['admin_name'] = $admin['name'];
+                    $_SESSION['admin_email'] = $admin['email'];
+
+                    // Generate a new CSRF token
+                    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+
+                    header("Location: admin_dashboard.php");
+                    exit();
+
+                } else {
+                    $error = "Incorrect email or password.";
+                }
+
+            } else {
+                $error = "Incorrect email or password.";
+            }
+
+            $stmt->close();
+        }
     }
 }
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -81,6 +118,10 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     <title>Admin Login - QueueLess</title>
 
     <style>
+        * {
+            box-sizing: border-box;
+        }
+
         body {
             font-family: Arial, sans-serif;
             background: #f4f6f9;
@@ -88,14 +129,17 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             justify-content: center;
             align-items: center;
             min-height: 100vh;
+            margin: 0;
+            padding: 15px;
         }
 
         .login-box {
             background: white;
-            width: 350px;
+            width: 100%;
+            max-width: 380px;
             padding: 30px;
             border-radius: 10px;
-            box-shadow: 0 3px 12px rgba(0,0,0,0.1);
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
         }
 
         h1, h2 {
@@ -107,7 +151,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             width: 100%;
             padding: 12px;
             margin: 10px 0;
-            box-sizing: border-box;
+            border: 1px solid #ccc;
+            border-radius: 5px;
         }
 
         button {
@@ -116,51 +161,66 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             background: #4b6cb7;
             color: white;
             border: none;
+            border-radius: 5px;
             cursor: pointer;
         }
 
+        button:hover {
+            background: #354f91;
+        }
+
         .error {
-            color: red;
+            color: #d93025;
             text-align: center;
+            background: #fde8e7;
+            padding: 10px;
+            border-radius: 5px;
         }
     </style>
+
 </head>
 
 <body>
 
-<div class="login-box">
+    <div class="login-box">
 
-    <h1>QueueLess</h1>
-    <h2>Admin Login</h2>
+        <h1>QueueLess</h1>
+        <h2>Admin Login</h2>
 
-    <?php if ($error != ""): ?>
-        <p class="error">
-            <?php echo htmlspecialchars($error); ?>
-        </p>
-    <?php endif; ?>
+        <?php if (!empty($error)): ?>
+            <p class="error">
+                <?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?>
+            </p>
+        <?php endif; ?>
 
-    <form method="POST" action="">
+        <form method="POST" action="">
 
-        <input
-            type="email"
-            name="email"
-            placeholder="Admin Email"
-            value="<?php echo htmlspecialchars($email); ?>"
-            required
-        >
+            <input
+                type="hidden"
+                name="csrf_token"
+                value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8') ?>"
+            >
 
-        <input
-            type="password"
-            name="password"
-            placeholder="Password"
-            required
-        >
+            <input
+                type="email"
+                name="email"
+                placeholder="Admin Email"
+                value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>"
+                required
+            >
 
-        <button type="submit">Login</button>
+            <input
+                type="password"
+                name="password"
+                placeholder="Password"
+                required
+            >
 
-    </form>
+            <button type="submit">Login</button>
 
-</div>
+        </form>
+
+    </div>
 
 </body>
 </html>

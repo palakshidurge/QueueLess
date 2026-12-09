@@ -1,6 +1,6 @@
-
 <?php
 $pageTitle = "Create an Account";
+
 require_once __DIR__ . '/config/functions.php';
 
 // Redirect already logged-in users
@@ -9,67 +9,96 @@ if (isLoggedIn()) {
     exit;
 }
 
+// Prevent browser caching of registration page
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+
 $error = '';
 $fullName = '';
 $email = '';
 $phone = '';
 
+// Generate CSRF token
+if (empty($_SESSION['register_csrf_token'])) {
+    $_SESSION['register_csrf_token'] = bin2hex(random_bytes(32));
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $fullName = trim($_POST['full_name'] ?? '');
-    $email = trim($_POST['email'] ?? '');
+    $email = strtolower(trim($_POST['email'] ?? ''));
     $phone = trim($_POST['phone'] ?? '');
+
     $password = $_POST['password'] ?? '';
     $confirmPassword = $_POST['confirm_password'] ?? '';
 
-    // 1. Check empty fields
+    $submittedToken = $_POST['csrf_token'] ?? '';
+
+    // 1. Verify CSRF token
     if (
-        empty($fullName) ||
-        empty($email) ||
-        empty($phone) ||
-        empty($password) ||
-        empty($confirmPassword)
+        !is_string($submittedToken) ||
+        !hash_equals($_SESSION['register_csrf_token'], $submittedToken)
+    ) {
+        $error = "Invalid request. Please refresh the page and try again.";
+
+    // 2. Check required fields
+    } elseif (
+        $fullName === '' ||
+        $email === '' ||
+        $phone === '' ||
+        $password === '' ||
+        $confirmPassword === ''
     ) {
         $error = "All fields are required.";
 
-    // 2. Validate email
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    // 3. Validate name
+    } elseif (
+        strlen($fullName) > 100 ||
+        strlen($fullName) < 2
+    ) {
+        $error = "Name must contain between 2 and 100 characters.";
+
+    // 4. Validate email
+    } elseif (
+        strlen($email) > 254 ||
+        !filter_var($email, FILTER_VALIDATE_EMAIL)
+    ) {
         $error = "Please provide a valid email address.";
 
-    // 3. Check password length
-    } elseif (strlen($password) < 4) {
-        $error = "Password must be at least 4 characters long.";
+    // 5. Validate phone number
+    } elseif (!preg_match('/^\+?[0-9\s()\-]{7,20}$/', $phone)) {
+        $error = "Please provide a valid phone number.";
 
-    // 4. Confirm passwords match
+    // 6. Validate password
+    } elseif (strlen($password) < 8) {
+        $error = "Password must be at least 8 characters long.";
+
+    } elseif (strlen($password) > 72) {
+        $error = "Password must not exceed 72 characters.";
+
+    // 7. Confirm password
     } elseif (!hash_equals($password, $confirmPassword)) {
-        $error = "Passwords do not match. Please enter the same password.";
+        $error = "Passwords do not match.";
 
-    // 5. Check database connection
-    } elseif (!$pdo) {
-        $error = "Database is not connected. Please try again.";
+    } elseif (!isset($pdo) || !$pdo instanceof PDO) {
+        $error = "Database connection is unavailable. Please try again.";
 
     } else {
 
-        // 6. Check duplicate email
-        $checkStmt = $pdo->prepare(
-            "SELECT id FROM users WHERE email = ? LIMIT 1"
-        );
+        try {
 
-        $checkStmt->execute([$email]);
-
-        if ($checkStmt->fetch()) {
-
-            $error = "An account with this email already exists. Please sign in.";
-
-        } else {
-
-            // 7. Hash password
+            // 8. Hash password
             $hashedPassword = password_hash(
                 $password,
                 PASSWORD_DEFAULT
             );
 
-            // 8. Insert new student
+            if ($hashedPassword === false) {
+                throw new RuntimeException('Password hashing failed.');
+            }
+
+            // 9. Insert new student
+            // The database should have a UNIQUE constraint on email.
             $insertStmt = $pdo->prepare("
                 INSERT INTO users
                 (full_name, email, phone, password, role, created_at)
@@ -83,24 +112,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $hashedPassword
             ]);
 
-            // 9. Get new student ID
+            // 10. Get newly created user ID
             $userId = $pdo->lastInsertId();
 
-            // 10. Regenerate session ID
+            // 11. Regenerate session ID
             session_regenerate_id(true);
 
             // Clear previous admin session
-            unset($_SESSION['admin_id']);
-            unset($_SESSION['admin_name']);
-            unset($_SESSION['admin_email']);
+            unset(
+                $_SESSION['admin_id'],
+                $_SESSION['admin_name'],
+                $_SESSION['admin_email']
+            );
 
-            // 11. Create student session
+            // Create student session
             $_SESSION['user_id'] = $userId;
             $_SESSION['user_name'] = $fullName;
             $_SESSION['user_email'] = $email;
             $_SESSION['role'] = 'user';
 
-            // 12. Redirect to dashboard
+            // Rotate CSRF token
+            unset($_SESSION['register_csrf_token']);
+
+            // 12. Set success message
             setFlash(
                 'success',
                 'Registration successful! You can now generate your virtual token.'
@@ -108,6 +142,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             header('Location: dashboard.php');
             exit;
+
+        } catch (PDOException $e) {
+
+            // Handle duplicate email
+            if ($e->getCode() === '23000') {
+                $error = "An account with this email already exists. Please sign in.";
+            } else {
+                error_log("QueueLess registration database error: " . $e->getMessage());
+                $error = "Registration could not be completed. Please try again.";
+            }
+
+        } catch (Throwable $e) {
+
+            error_log("QueueLess registration error: " . $e->getMessage());
+            $error = "Something went wrong. Please try again.";
         }
     }
 }
@@ -128,13 +177,19 @@ require_once __DIR__ . '/includes/header.php';
             </p>
         </div>
 
-        <?php if (!empty($error)): ?>
+        <?php if ($error !== ''): ?>
             <div class="alert alert-danger mb-3">
-                <?= htmlspecialchars($error) ?>
+                <?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?>
             </div>
         <?php endif; ?>
 
         <form method="POST" action="register.php">
+
+            <input
+                type="hidden"
+                name="csrf_token"
+                value="<?= htmlspecialchars($_SESSION['register_csrf_token'], ENT_QUOTES, 'UTF-8') ?>"
+            >
 
             <div class="form-group">
                 <label class="form-label" for="full_name">
@@ -146,8 +201,9 @@ require_once __DIR__ . '/includes/header.php';
                     id="full_name"
                     name="full_name"
                     class="form-control"
-                    value="<?= htmlspecialchars($fullName) ?>"
-                    placeholder="e.g. Palakshi Durge"
+                    value="<?= htmlspecialchars($fullName, ENT_QUOTES, 'UTF-8') ?>"
+                    placeholder="Enter your full name"
+                    maxlength="100"
                     required
                     autofocus
                 >
@@ -163,8 +219,9 @@ require_once __DIR__ . '/includes/header.php';
                     id="email"
                     name="email"
                     class="form-control"
-                    value="<?= htmlspecialchars($email) ?>"
-                    placeholder="e.g. palak@example.com"
+                    value="<?= htmlspecialchars($email, ENT_QUOTES, 'UTF-8') ?>"
+                    placeholder="Enter your email"
+                    maxlength="254"
                     required
                 >
             </div>
@@ -175,12 +232,13 @@ require_once __DIR__ . '/includes/header.php';
                 </label>
 
                 <input
-                    type="text"
+                    type="tel"
                     id="phone"
                     name="phone"
                     class="form-control"
-                    value="<?= htmlspecialchars($phone) ?>"
-                    placeholder="e.g. 9898989898"
+                    value="<?= htmlspecialchars($phone, ENT_QUOTES, 'UTF-8') ?>"
+                    placeholder="Enter your mobile number"
+                    maxlength="20"
                     required
                 >
             </div>
@@ -196,6 +254,9 @@ require_once __DIR__ . '/includes/header.php';
                     name="password"
                     class="form-control"
                     placeholder="Create a password"
+                    minlength="8"
+                    maxlength="72"
+                    autocomplete="new-password"
                     required
                 >
             </div>
@@ -211,6 +272,9 @@ require_once __DIR__ . '/includes/header.php';
                     name="confirm_password"
                     class="form-control"
                     placeholder="Re-enter your password"
+                    minlength="8"
+                    maxlength="72"
+                    autocomplete="new-password"
                     required
                 >
             </div>

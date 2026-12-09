@@ -1,16 +1,35 @@
 <?php
-session_start();
+/**
+ * QueueLess - Secure Admin Logout
+ */
 
-// Clear all admin session variables
-unset($_SESSION['admin_id']);
-unset($_SESSION['admin_name']);
-unset($_SESSION['admin_email']);
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 
-// Destroy the current session
-session_unset();
+// Clear all session data
+$_SESSION = [];
+
+// Delete session cookie
+if (ini_get("session.use_cookies")) {
+
+    $params = session_get_cookie_params();
+
+    setcookie(
+        session_name(),
+        '',
+        time() - 42000,
+        $params["path"],
+        $params["domain"],
+        $params["secure"],
+        $params["httponly"]
+    );
+}
+
+// Destroy session
 session_destroy();
 
-// Redirect to Admin Login
+// Redirect to admin login
 header("Location: admin_login.php");
 exit();
 ?>

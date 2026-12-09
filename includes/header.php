@@ -2,68 +2,49 @@
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
+
 require_once __DIR__ . '/../config/functions.php';
 
-$currentPage = basename($_SERVER['PHP_SELF']);
-$base = getBasePath();
+$pageTitle = $pageTitle ?? 'QueueLess - Virtual Queue Management System';
+$basePath = getBasePath();
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= isset($pageTitle) ? htmlspecialchars($pageTitle) . ' - QueueLess' : 'QueueLess - Virtual Queue Management System' ?></title>
-    
-    <!-- Google Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    
-    <!-- CSS Stylesheets -->
-    <link rel="stylesheet" href="<?= $base ?>assets/css/style.css">
-    <link rel="stylesheet" href="<?= $base ?>assets/css/dashboard.css">
-    <link rel="stylesheet" href="<?= $base ?>assets/css/print.css" media="print">
+    <title><?= htmlspecialchars($pageTitle) ?></title>
+
+    <link rel="stylesheet" href="<?= $basePath ?>assets/css/style.css">
+    <link rel="stylesheet" href="<?= $basePath ?>assets/css/dashboard.css">
 </head>
+
 <body>
 
-<header class="navbar no-print">
+<header class="navbar">
     <div class="nav-container">
-        <a href="<?= $base ?>index.php" class="brand">
-            <span>⚡</span>
-            <span>QueueLess</span>
+        <a href="<?= $basePath ?>index.php" class="brand">
+            ⚡ QueueLess
             <span class="brand-badge">Virtual Queue</span>
         </a>
 
-        <ul class="nav-links" id="navLinks">
-            <li><a href="<?= $base ?>index.php" class="<?= $currentPage === 'index.php' ? 'active' : '' ?>">Home</a></li>
-            <li><a href="<?= $base ?>track_token.php" class="<?= $currentPage === 'track_token.php' ? 'active' : '' ?>">Track Token</a></li>
-            <li><a href="<?= $base ?>live_display.php" target="_blank" class="text-primary font-bold">📺 Live Board</a></li>
-            
-            <?php if (isLoggedIn()): ?>
-                <li><a href="<?= $base ?>dashboard.php" class="<?= $currentPage === 'dashboard.php' ? 'active' : '' ?>">My Tokens</a></li>
-                <li><a href="<?= $base ?>book_token.php" class="<?= $currentPage === 'book_token.php' ? 'active' : '' ?>">+ Get Token</a></li>
-            <?php endif; ?>
-        </ul>
+        <nav>
+            <ul class="nav-links">
+                <li><a href="<?= $basePath ?>index.php">Home</a></li>
 
-        <div class="nav-cta">
-            <?php if (isLoggedIn()): ?>
-                <?php if (isAdmin()): ?>
-                    <a href="<?= $base ?>admin/index.php" class="btn btn-sm btn-outline">Admin Panel</a>
+                <?php if (isLoggedIn()): ?>
+                    <li><a href="<?= $basePath ?>dashboard.php">Dashboard</a></li>
+                    <li><a href="<?= $basePath ?>book_token.php">Get Token</a></li>
+                    <li><a href="<?= $basePath ?>logout.php">Logout</a></li>
+                <?php else: ?>
+                    <li><a href="<?= $basePath ?>login.php">Login</a></li>
+                    <li><a href="<?= $basePath ?>register.php">Register</a></li>
                 <?php endif; ?>
-                <span class="d-none-sm" style="font-size:0.9rem; font-weight:600; color:var(--text-muted);">
-                    Hi, <?= htmlspecialchars($_SESSION['user_name'] ?? 'User') ?>
-                </span>
-                <a href="<?= $base ?>logout.php" class="btn btn-sm btn-outline text-danger">Logout</a>
-            <?php else: ?>
-                <a href="<?= $base ?>login.php" class="btn btn-sm btn-outline">Sign In</a>
-                <a href="<?= $base ?>register.php" class="btn btn-sm btn-primary">Register</a>
-            <?php endif; ?>
-            <button type="button" class="btn btn-sm btn-outline d-block-sm" id="mobileNavToggle" style="display:none;">☰</button>
-        </div>
+
+                <li><a href="<?= $basePath ?>live_display.php">Live Display</a></li>
+            </ul>
+        </nav>
     </div>
 </header>
 
-<main class="main-content">
-    <div class="container mt-3">
-        <?php displayFlash(); ?>
-    </div>
+<main class="container" style="flex:1; padding-top:2rem; padding-bottom:2rem;">
